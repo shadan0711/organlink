@@ -99,6 +99,30 @@ const requestSchema = new mongoose.Schema(
       ],
       default: "pending",
     },
+    rejectionReason: {
+  type: String,
+  trim: true,
+  maxlength: 500,
+  default: null,
+},
+
+rejectionRemarks: {
+  type: String,
+  trim: true,
+  maxlength: 1000,
+  default: null,
+},
+
+rejectedAt: {
+  type: Date,
+  default: null,
+},
+
+rejectedBy: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "User",
+  default: null,
+},
   },
   {
     timestamps: true,

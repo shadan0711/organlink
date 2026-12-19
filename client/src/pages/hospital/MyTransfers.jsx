@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import api from "../../services/api";
 
 const MyTransfers = () => {
@@ -63,40 +62,16 @@ const MyTransfers = () => {
     return (
         <div className="min-h-screen bg-slate-950 text-white">
 
-            <header className="border-b border-slate-800 bg-slate-900">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-
-                    <div>
-                        <h1 className="text-xl font-bold">
-                            OrganLink
-                        </h1>
-
-                        <p className="text-xs text-slate-400">
-                            Transfer Tracking
-                        </p>
-                    </div>
-
-                    <Link
-                        to="/hospital"
-                        className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                    >
-                        Dashboard
-                    </Link>
-
-                </div>
-            </header>
-
-
-            <main className="mx-auto max-w-5xl px-6 py-8">
+            <main className="mx-auto max-w-7xl px-6 py-8">
 
                 <div className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
 
                     <div>
-                        <h2 className="text-3xl font-bold">
+                        <h2 className="text-2xl font-semibold">
                             My Transfers
                         </h2>
 
-                        <p className="mt-2 text-slate-400">
+                        <p className="mt-2 text-sm text-slate-400">
                             Track the status of your approved organ requests.
                         </p>
                     </div>
@@ -212,12 +187,12 @@ const TransferCard = ({ transfer }) => {
 
                 <span
                     className={`rounded-full px-3 py-1 text-sm capitalize ${transfer.status === "initiated"
-                            ? "bg-blue-500/10 text-blue-400"
-                            : transfer.status === "in_transit"
-                                ? "bg-yellow-500/10 text-yellow-400"
-                                : transfer.status === "delivered"
-                                    ? "bg-green-500/10 text-green-400"
-                                    : "bg-red-500/10 text-red-400"
+                        ? "bg-blue-500/10 text-blue-400"
+                        : transfer.status === "in_transit"
+                            ? "bg-yellow-500/10 text-yellow-400"
+                            : transfer.status === "delivered"
+                                ? "bg-green-500/10 text-green-400"
+                                : "bg-red-500/10 text-red-400"
                         }`}
                 >
                     {transfer.status.replace("_", " ")}

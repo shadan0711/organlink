@@ -16,6 +16,8 @@ import Users from "./pages/admin/Users";
 import UserDetails from "./pages/admin/UserDetails";
 import AuditLogs from "./pages/admin/AuditLogs";
 import OrganInventory from "./pages/organBank/OrganInventory";
+import HospitalLayout from "./components/HospitalLayout";
+import MyRequests from "./pages/hospital/MyRequests";
 const App = () => {
   return (
     <Routes>
@@ -23,15 +25,44 @@ const App = () => {
       {/* Public */}
       <Route path="/login" element={<Login />} />
 
-      {/* Hospital */}
+      {/* Hospital Routes */}
       <Route
         path="/hospital"
         element={
           <ProtectedRoute allowedRoles={["hospital"]}>
-            <HospitalDashboard />
+            <HospitalLayout />
           </ProtectedRoute>
         }
-      />
+      >
+
+        <Route
+          index
+          element={<HospitalDashboard />}
+        />
+
+        <Route
+          path="find-organ"
+          element={<FindOrgan />}
+        />
+
+        <Route
+          path="my-requests"
+          element={<MyRequests />}
+        />
+
+        <Route
+          path="request-organ/:organId"
+          element={<RequestOrgan />}
+        />
+
+        <Route
+          path="transfers"
+          element={<MyTransfers />}
+        />
+
+      </Route>
+
+
 
       {/* Organ Bank */}
       <Route
@@ -57,34 +88,6 @@ const App = () => {
         element={
           <ProtectedRoute allowedRoles={["admin"]}>
             <AdminDashboard />
-          </ProtectedRoute>
-        }
-      />
-
-
-      <Route
-        path="/hospital/request-organ/:organId"
-        element={
-          <ProtectedRoute allowedRoles={["hospital"]}>
-            <RequestOrgan />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/hospital/find-organ"
-        element={
-          <ProtectedRoute allowedRoles={["hospital"]}>
-            <FindOrgan />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/hospital/transfers"
-        element={
-          <ProtectedRoute allowedRoles={["hospital"]}>
-            <MyTransfers />
           </ProtectedRoute>
         }
       />

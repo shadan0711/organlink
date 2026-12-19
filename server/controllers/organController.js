@@ -79,13 +79,30 @@ const getOrgans = async (req, res) => {
 
     const filter = {};
 
-    // Organ banks can view all organs by default.
-// Hospitals can view only available organs by default.
-if (status) {
-  filter.status = status;
-} else if (req.user.role === "hospital") {
-  filter.status = "available";
-}
+    // Hospitals can browse available organs
+    // across all organ banks.
+    if (req.user.role === "hospital") {
+      filter.status = "available";
+
+      filter.expiresAt = {
+        $gt: new Date(),
+      };
+    }
+
+    // Organ banks can view only their own inventory.
+    if (req.user.role === "organBank") {
+      if (!req.user.organizationId) {
+        return res.status(403).json({
+          message: "Organ bank organization is required",
+        });
+      }
+
+      filter.provider = req.user.organizationId;
+
+      if (status) {
+        filter.status = status;
+      }
+    }
 
     if (organType) {
       filter.organType = organType;
@@ -253,5 +270,5 @@ module.exports = {
   getOrgans,
   getOrganById,
   updateOrgan,
-    cancelOrgan,
+  cancelOrgan,
 };

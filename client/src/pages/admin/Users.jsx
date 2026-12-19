@@ -49,28 +49,37 @@ const fetchUsers = async () => {
 
     const getRoleStyle = (role) => {
         if (role === "hospital") {
-            return "bg-blue-50 text-blue-700 border-blue-200";
+            return "bg-blue-500/10 text-blue-400 border-blue-500/20";
         }
 
         if (role === "organBank") {
-            return "bg-purple-50 text-purple-700 border-purple-200";
+            return "bg-purple-500/10 text-purple-400 border-purple-500/20";
         }
 
-        return "bg-gray-100 text-gray-700 border-gray-200";
+        return "bg-slate-800 text-slate-300 border-slate-800";
     };
 
     if (loading) {
-        return (
-            <div className="min-h-screen bg-gray-50 p-8">
-                <div className="max-w-7xl mx-auto">
-                    <p className="text-gray-500">Loading users...</p>
-                </div>
+    return (
+        <div className="min-h-screen bg-slate-950 text-white">
+
+            <AdminHeader
+                onRefresh={fetchUsers}
+                refreshing={loading}
+            />
+
+            <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
+                <p className="text-slate-400">
+                    Loading users...
+                </p>
             </div>
-        );
-    }
+
+        </div>
+    );
+}
 
     return (
-        <div className="min-h-screen bg-gray-50">
+        <div className="min-h-screen bg-slate-950 text-white">
             <AdminHeader
                 onRefresh={fetchUsers}
                 refreshing={loading}
@@ -78,11 +87,11 @@ const fetchUsers = async () => {
             <div className="max-w-7xl mx-auto p-6 md:p-8">
 
                 <div className="mb-8">
-                    <h1 className="text-3xl font-semibold text-gray-900">
+                    <h1 className="text-2xl font-semibold text-white">
                         Users
                     </h1>
 
-                    <p className="mt-1 text-gray-500">
+                    <p className="mt-1 text-slate-400">
                         Manage registered users and account access.
                     </p>
                 </div>
@@ -90,7 +99,7 @@ const fetchUsers = async () => {
 
                 {/* Error */}
                 {error && (
-                    <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
                         {error}
                     </div>
                 )}
@@ -107,8 +116,8 @@ const fetchUsers = async () => {
                             key={tab.key}
                             onClick={() => setActiveTab(tab.key)}
                             className={`rounded-lg border px-4 py-2 text-sm font-medium transition ${activeTab === tab.key
-                                ? "border-gray-900 bg-gray-900 text-white"
-                                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
+                                ? "border-slate-600 bg-slate-700 text-white"
+                                : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
                                 }`}
                         >
                             {tab.label}
@@ -118,8 +127,8 @@ const fetchUsers = async () => {
 
                 {/* Users */}
                 {filteredUsers.length === 0 ? (
-                    <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center">
-                        <p className="text-gray-500">
+                    <div className="rounded-xl border border-slate-800 bg-slate-900 p-10 text-center">
+                        <p className="text-slate-400">
                             No users found.
                         </p>
                     </div>
@@ -128,26 +137,26 @@ const fetchUsers = async () => {
                         {filteredUsers.map((user) => (
                             <div
                                 key={user._id}
-                                className="rounded-2xl border border-gray-200 bg-white p-5"
+                                className="rounded-xl border border-slate-800 bg-slate-900 p-5"
                             >
                                 <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
 
                                     {/* User info */}
                                     <div className="flex items-start gap-4">
-                                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gray-100 text-sm font-semibold text-gray-700">
+                                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-semibold text-slate-300">
                                             {user.name?.charAt(0)?.toUpperCase()}
                                         </div>
 
                                         <div>
-                                            <h2 className="font-semibold text-gray-900">
+                                            <h2 className="font-semibold text-white">
                                                 {user.name}
                                             </h2>
 
-                                            <p className="mt-1 text-sm text-gray-500">
+                                            <p className="mt-1 text-sm text-slate-400">
                                                 {user.email}
                                             </p>
 
-                                            <p className="mt-1 text-sm text-gray-500">
+                                            <p className="mt-1 text-sm text-slate-400">
                                                 {user.phone}
                                             </p>
                                         </div>
@@ -164,13 +173,13 @@ const fetchUsers = async () => {
                                         </span>
 
                                         {user.organization && (
-                                            <p className="mt-2 text-sm text-gray-700">
+                                            <p className="mt-2 text-sm text-slate-300">
                                                 {user.organization.name}
                                             </p>
                                         )}
 
                                         {user.organization?.city && (
-                                            <p className="text-xs text-gray-400">
+                                            <p className="text-xs text-slate-400">
                                                 {user.organization.city},{" "}
                                                 {user.organization.state}
                                             </p>
@@ -181,8 +190,8 @@ const fetchUsers = async () => {
                                     <div className="md:min-w-[100px]">
                                         <span
                                             className={`inline-flex rounded-full px-3 py-1 text-xs font-medium ${user.isActive
-                                                ? "bg-green-50 text-green-700"
-                                                : "bg-red-50 text-red-700"
+                                                ? "bg-green-500/10 text-green-400"
+                                                : "bg-red-500/10 text-red-400"
                                                 }`}
                                         >
                                             {user.isActive ? "Active" : "Inactive"}
@@ -192,7 +201,7 @@ const fetchUsers = async () => {
                                     {/* Action */}
                                     <Link
                                         to={`/admin/users/${user._id}`}
-                                        className="text-sm font-medium text-gray-900 hover:underline"
+                                        className="text-sm font-medium text-white hover:underline"
                                     >
                                         View Details →
                                     </Link>
@@ -203,7 +212,7 @@ const fetchUsers = async () => {
                 )}
 
                 {/* Count */}
-                <p className="mt-5 text-sm text-gray-400">
+                <p className="mt-5 text-sm text-slate-400">
                     Showing {filteredUsers.length} of {users.length} users
                 </p>
             </div>

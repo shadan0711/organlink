@@ -126,7 +126,11 @@ const createRequest = async (req, res) => {
 };
 
 const updateRequestStatus = async (req, res) => {
-  const { status } = req.body;
+  const {
+    status,
+    rejectionReason,
+    rejectionRemarks,
+  } = req.body;
   const { requestId } = req.params;
 
   if (!["approved", "rejected"].includes(status)) {
@@ -183,9 +187,86 @@ const updateRequestStatus = async (req, res) => {
     // -----------------------------
 
     if (status === "rejected") {
+
+      const allowedReasons = [
+        "Organ no longer available",
+        "Incomplete request information",
+        "Incorrect request details",
+        "Transfer logistics unavailable",
+        "Duplicate request",
+        "Other",
+      ];
+
+      if (!allowedReasons.includes(rejectionReason)) {
+        await session.abortTransaction();
+
+        return res.status(400).json({
+          message: "Please select a valid rejection reason",
+        });
+      }
+
+      if (
+        rejectionRemarks != null &&
+        typeof rejectionRemarks !== "string"
+      ) {
+        await session.abortTransaction();
+
+        return res.status(400).json({
+          message: "Invalid rejection remarks",
+        });
+      }
+
+      const remarks = rejectionRemarks?.trim() || "";
+
+      if (remarks.length > 1000) {
+        await session.abortTransaction();
+
+        return res.status(400).json({
+          message: "Remarks cannot exceed 1000 characters",
+        });
+      }
+
+      // Require an explanation when Other is selected
+      if (rejectionReason === "Other" && !remarks) {
+        await session.abortTransaction();
+
+        return res.status(400).json({
+          message: "Please provide a reason in additional remarks",
+        });
+      }
+
       request.status = "rejected";
+      request.rejectionReason = rejectionReason;
+      request.rejectionRemarks = remarks || null;
+      request.rejectedAt = new Date();
+      request.rejectedBy = req.user.userId;
 
       await request.save({ session });
+
+      // Record rejection in audit logs
+      await AuditLog.create(
+        [
+          {
+            action: "REQUEST_REJECTED",
+
+            entityType: "request",
+
+            entityId: request._id,
+
+            performedBy: req.user.userId,
+
+            organization: req.user.organizationId,
+
+            details: {
+              organId: request.organ._id,
+              rejectionReason,
+              previousStatus: "pending",
+              newStatus: "rejected",
+            },
+          },
+        ],
+        { session }
+      );
 
       await session.commitTransaction();
 
@@ -233,75 +314,75 @@ const updateRequestStatus = async (req, res) => {
 
     request.status = "approved";
 
-await request.save({ session });
+    await request.save({ session });
 
-const transfer = await Transfer.create(
-  [
-    {
-      request: request._id,
+    const transfer = await Transfer.create(
+      [
+        {
+          request: request._id,
 
-      organ: request.organ._id,
+          organ: request.organ._id,
 
-      fromOrganization:
-        request.organ.provider,
+          fromOrganization:
+            request.organ.provider,
 
-      toOrganization:
-        request.requestingOrganization,
+          toOrganization:
+            request.requestingOrganization,
 
-      status: "initiated",
+          status: "initiated",
 
-      pickupLocation:
-        request.organ.location,
+          pickupLocation:
+            request.organ.location,
 
-      destinationLocation: {
-        // We'll improve this using the hospital
-        // organization's address later.
-        city: "Pending",
-      },
+          destinationLocation: {
+            // We'll improve this using the hospital
+            // organization's address later.
+            city: "Pending",
+          },
 
-      startedAt: new Date(),
+          startedAt: new Date(),
 
-      notes:
-        "Transfer initiated after request approval.",
-    },
-  ],
-  { session }
-);
+          notes:
+            "Transfer initiated after request approval.",
+        },
+      ],
+      { session }
+    );
 
-await AuditLog.create(
-  [
-    {
-      action: "REQUEST_APPROVED",
+    await AuditLog.create(
+      [
+        {
+          action: "REQUEST_APPROVED",
 
-      entityType: "request",
+          entityType: "request",
 
-      entityId: request._id,
+          entityId: request._id,
 
-      performedBy: req.user.userId,
+          performedBy: req.user.userId,
 
-      organization:
-        req.user.organizationId,
+          organization:
+            req.user.organizationId,
 
-      details: {
-        organId: request.organ._id,
-        transferId: transfer[0]._id,
-      },
-    },
-  ],
-  { session }
-);
+          details: {
+            organId: request.organ._id,
+            transferId: transfer[0]._id,
+          },
+        },
+      ],
+      { session }
+    );
 
-await session.commitTransaction();
+    await session.commitTransaction();
 
-return res.status(200).json({
-  message: "Request approved successfully",
+    return res.status(200).json({
+      message: "Request approved successfully",
 
-  request,
+      request,
 
-  organ: reservedOrgan,
+      organ: reservedOrgan,
 
-  transfer: transfer[0],
-});
+      transfer: transfer[0],
+    });
 
   } catch (error) {
     await session.abortTransaction();
@@ -370,8 +451,177 @@ const getReceivedRequests = async (req, res) => {
   }
 };
 
+// Get all requests submitted by the logged-in hospital
+const getMyRequests = async (req, res) => {
+  try {
+    const organizationId = req.user.organizationId;
+
+    if (!organizationId) {
+      return res.status(403).json({
+        message: "Hospital organization is required",
+      });
+    }
+
+    const requests = await Request.find({
+      requestingOrganization: organizationId,
+    })
+      .populate({
+        path: "organ",
+        select:
+          "organType bloodGroup location expiresAt status provider",
+        populate: {
+          path: "provider",
+          select: "name city state",
+        },
+      })
+      .populate("requestedBy", "name email")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Find transfers associated with these requests
+    const requestIds = requests.map(
+      (request) => request._id
+    );
+
+    const transfers = await Transfer.find({
+      request: { $in: requestIds },
+      toOrganization: organizationId,
+    })
+      .select("request status startedAt createdAt")
+      .lean();
+
+    // Associate each transfer with its request
+    const transferMap = new Map(
+      transfers.map((transfer) => [
+        transfer.request.toString(),
+        transfer,
+      ])
+    );
+
+    const requestsWithTransfers = requests.map(
+      (request) => ({
+        ...request,
+        transfer:
+          transferMap.get(request._id.toString()) || null,
+      })
+    );
+
+    res.status(200).json({
+      count: requestsWithTransfers.length,
+      requests: requestsWithTransfers,
+    });
+
+  } catch (error) {
+    console.error("Get My Requests Error:", error);
+
+    res.status(500).json({
+      message: "Server error while fetching your requests",
+    });
+  }
+};
+
+// Hospital cancels its own pending request
+const cancelRequest = async (req, res) => {
+  const { requestId } = req.params;
+
+  if (!/^[a-fA-F0-9]{24}$/.test(requestId)) {
+    return res.status(400).json({
+      message: "Invalid request ID",
+    });
+  }
+
+  if (!req.user.organizationId) {
+    return res.status(403).json({
+      message: "Hospital organization is required",
+    });
+  }
+
+  let session;
+
+  try {
+    session = await Request.startSession();
+
+    let cancelledRequest;
+
+    await session.withTransaction(async () => {
+      cancelledRequest =
+        await Request.findOneAndUpdate(
+          {
+            _id: requestId,
+            requestingOrganization: req.user.organizationId,
+            status: "pending",
+          },
+          {
+            $set: {
+              status: "cancelled",
+            },
+          },
+          {
+            new: true,
+            runValidators: true,
+            session,
+          }
+        );
+
+      if (!cancelledRequest) {
+        return;
+      }
+
+      // Record cancellation in audit history
+      await AuditLog.create(
+        [
+          {
+            action: "REQUEST_CANCELLED",
+
+            entityType: "request",
+
+            entityId: cancelledRequest._id,
+
+            performedBy: req.user.userId,
+
+            organization: req.user.organizationId,
+
+            details: {
+              organId: cancelledRequest.organ,
+              previousStatus: "pending",
+              newStatus: "cancelled",
+            },
+          },
+        ],
+        { session }
+      );
+    });
+
+    if (!cancelledRequest) {
+      return res.status(409).json({
+        message:
+          "Request not found or no longer eligible for cancellation",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Request cancelled successfully",
+      request: cancelledRequest,
+    });
+
+  } catch (error) {
+    console.error("Cancel Request Error:", error);
+
+    return res.status(500).json({
+      message: "Server error while cancelling request",
+    });
+
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+};
+
 module.exports = {
   createRequest,
   getReceivedRequests,
   updateRequestStatus,
+  getMyRequests,
+  cancelRequest,
 };

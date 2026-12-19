@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useLocation,
+} from "react-router-dom";
 import api from "../../services/api";
 
 const RequestOrgan = () => {
   const { organId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const criteria = location.state?.criteria;
 
   const [organ, setOrgan] = useState(null);
 
   const [formData, setFormData] = useState({
     patientReference: "",
-    patientBloodGroup: "O+",
-    urgency: "critical",
+    patientBloodGroup: criteria?.bloodGroup ?? "",
+    urgency: criteria?.urgency ?? "",
     message: "",
-    lat: "28.6139",
-    lng: "77.2090",
+    lat: criteria?.lat ?? "",
+    lng: criteria?.lng ?? "",
   });
 
   const [loading, setLoading] = useState(true);
@@ -33,7 +40,7 @@ const RequestOrgan = () => {
 
         setError(
           error.response?.data?.message ||
-            "Unable to load organ."
+          "Unable to load organ."
         );
       } finally {
         setLoading(false);
@@ -89,9 +96,10 @@ const RequestOrgan = () => {
       );
 
       setTimeout(() => {
-        navigate("/hospital");
-      }, 1500);
-
+        navigate("/hospital/my-requests", {
+          replace: true,
+        });
+      }, 1200);
     } catch (error) {
       console.error(
         "Request Error:",
@@ -100,7 +108,7 @@ const RequestOrgan = () => {
 
       setError(
         error.response?.data?.message ||
-          "Unable to submit request."
+        "Unable to submit request."
       );
     } finally {
       setSubmitting(false);
@@ -137,35 +145,12 @@ const RequestOrgan = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-white">
 
-      {/* Header */}
-      <header className="border-b border-slate-800 bg-slate-900">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-
-          <div>
-            <h1 className="text-xl font-bold">
-              OrganLink
-            </h1>
-
-            <p className="text-xs text-slate-400">
-              Submit Organ Request
-            </p>
-          </div>
-
-          <Link
-            to="/hospital/find-organ"
-            className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-          >
-            Back
-          </Link>
-
-        </div>
-      </header>
 
 
-      <main className="mx-auto max-w-4xl px-6 py-8">
+      <main className="mx-auto max-w-7xl px-6 py-8">
 
         <div className="mb-8">
-          <h2 className="text-3xl font-bold">
+          <h2 className="text-2xl font-semibold">
             Request Organ
           </h2>
 
@@ -271,12 +256,15 @@ const RequestOrgan = () => {
 
               <select
                 name="patientBloodGroup"
-                value={
-                  formData.patientBloodGroup
-                }
+                value={formData.patientBloodGroup}
                 onChange={handleChange}
+                required
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white"
               >
+                <option value="" disabled>
+                  Select blood group
+                </option>
+
                 <option>A+</option>
                 <option>A-</option>
                 <option>B+</option>
@@ -299,23 +287,17 @@ const RequestOrgan = () => {
                 name="urgency"
                 value={formData.urgency}
                 onChange={handleChange}
+                required
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white"
               >
-                <option value="low">
-                  Low
+                <option value="" disabled>
+                  Select urgency
                 </option>
 
-                <option value="medium">
-                  Medium
-                </option>
-
-                <option value="high">
-                  High
-                </option>
-
-                <option value="critical">
-                  Critical
-                </option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
               </select>
             </div>
 
@@ -378,7 +360,7 @@ const RequestOrgan = () => {
             {/* Submit */}
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || Boolean(success)}
               className="w-full rounded-lg bg-blue-600 px-5 py-3 font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting

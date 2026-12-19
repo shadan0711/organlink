@@ -1,8 +1,45 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../services/api";
 
+const organTypes = [
+    "kidney",
+    "liver",
+    "heart",
+    "lung",
+    "pancreas",
+    "cornea",
+];
+
+const bloodGroups = [
+    "A+", "A-", "B+", "B-",
+    "AB+", "AB-", "O+", "O-",
+];
+
+const inputClass =
+    "w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-slate-500";
+
 const FindOrgan = () => {
+    const [activeTab, setActiveTab] = useState("all");
+
+    const [organs, setOrgans] = useState([]);
+    const [matches, setMatches] = useState([]);
+    const [pendingIds, setPendingIds] = useState([]);
+
+    const [loading, setLoading] = useState(true);
+    const [matching, setMatching] = useState(false);
+    const [searched, setSearched] = useState(false);
+
+    const [error, setError] = useState("");
+    const [matchError, setMatchError] = useState("");
+    const [requestWarning, setRequestWarning] = useState("");
+
+    const [search, setSearch] = useState("");
+    const [organFilter, setOrganFilter] = useState("");
+    const [bloodFilter, setBloodFilter] = useState("");
+
+    const [now, setNow] = useState(Date.now());
+
     const [formData, setFormData] = useState({
         organType: "kidney",
         bloodGroup: "O+",
@@ -11,103 +48,518 @@ const FindOrgan = () => {
         lng: "",
     });
 
-    const [matches, setMatches] = useState([]);
-    const [loading, setLoading] = useState(false);
-    const [searched, setSearched] = useState(false);
-    const [error, setError] = useState("");
+    const [submittedCriteria, setSubmittedCriteria] =
+        useState(null);
 
-    const handleChange = (e) => {
-        setFormData({
-            ...formData,
-            [e.target.name]: e.target.value,
-        });
-    };
 
-    const handleSearch = async (e) => {
-        e.preventDefault();
-
+    // Fetch all available organs
+    const fetchOrgans = async () => {
         setLoading(true);
         setError("");
-        setSearched(true);
+        setRequestWarning("");
 
         try {
-            const response = await api.post("/matching", {
-                organType: formData.organType,
-                bloodGroup: formData.bloodGroup,
-                urgency: formData.urgency,
-                location: {
-                    lat: Number(formData.lat),
-                    lng: Number(formData.lng),
-                },
-            });
+            const [organResult, requestResult] =
+                await Promise.allSettled([
+                    api.get("/organs"),
+                    api.get("/requests/my-requests"),
+                ]);
 
-            setMatches(response.data.matches);
+            if (organResult.status === "rejected") {
+                throw organResult.reason;
+            }
+
+            setOrgans(organResult.value.data.organs || []);
+            setNow(Date.now());
+
+            if (requestResult.status === "fulfilled") {
+                const pendingRequests =
+                    requestResult.value.data.requests.filter(
+                        (request) => request.status === "pending"
+                    );
+
+                setPendingIds(
+                    pendingRequests
+                        .map((request) => request.organ?._id)
+                        .filter(Boolean)
+                );
+            } else {
+                setRequestWarning(
+                    "Unable to check existing requests. Refresh to try again."
+                );
+            }
+
         } catch (error) {
-            console.error("Matching Error:", error);
-
-            setMatches([]);
+            console.error("Organ Fetch Error:", error);
 
             setError(
                 error.response?.data?.message ||
-                "Unable to find matching organs."
+                "Unable to load available organs."
             );
         } finally {
             setLoading(false);
         }
     };
 
+
+    useEffect(() => {
+        fetchOrgans();
+    }, []);
+
+
+    // Update countdown automatically
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setNow(Date.now());
+        }, 10000);
+
+        return () => clearInterval(timer);
+    }, []);
+
+
+    const getTimeRemaining = (expiresAt) => {
+        const difference =
+            new Date(expiresAt).getTime() - now;
+
+        if (difference <= 0) {
+            return {
+                text: "Expired",
+                color: "text-red-400",
+            };
+        }
+
+        const totalMinutes = Math.ceil(
+            difference / 60000
+        );
+
+        const hours = Math.floor(totalMinutes / 60);
+        const minutes = totalMinutes % 60;
+
+        let color = "text-green-400";
+
+        if (difference <= 2 * 60 * 60 * 1000) {
+            color = "text-red-400";
+        } else if (difference <= 6 * 60 * 60 * 1000) {
+            color = "text-yellow-400";
+        }
+
+        return {
+            text: `${hours}h ${minutes}m`,
+            color,
+        };
+    };
+
+
+    const availableOrgans = organs.filter(
+        (organ) =>
+            organ.status === "available" &&
+            new Date(organ.expiresAt).getTime() > now
+    );
+
+
+    // Inventory filters
+    const filteredOrgans = availableOrgans
+        .filter((organ) => {
+            const query = search.trim().toLowerCase();
+
+            const matchesSearch = [
+                organ.organType,
+                organ.provider?.name,
+                organ.location?.city,
+                organ.location?.state,
+            ].some((value) =>
+                String(value || "")
+                    .toLowerCase()
+                    .includes(query)
+            );
+
+            const matchesOrgan =
+                !organFilter ||
+                organ.organType === organFilter;
+
+            const matchesBlood =
+                !bloodFilter ||
+                organ.bloodGroup === bloodFilter;
+
+            return (
+                matchesSearch &&
+                matchesOrgan &&
+                matchesBlood
+            );
+        })
+        .sort(
+            (a, b) =>
+                new Date(a.expiresAt) -
+                new Date(b.expiresAt)
+        );
+
+
+    const handleChange = (event) => {
+        setFormData({
+            ...formData,
+            [event.target.name]: event.target.value,
+        });
+
+        setSearched(false);
+        setMatches([]);
+        setMatchError("");
+    };
+
+
+    // Smart matching
+    const handleSearch = async (event) => {
+        event.preventDefault();
+
+        setMatching(true);
+        setMatchError("");
+        setSearched(false);
+
+        try {
+            const response = await api.post("/matching", {
+                organType: formData.organType,
+                bloodGroup: formData.bloodGroup,
+                urgency: formData.urgency,
+
+                location: {
+                    lat: Number(formData.lat),
+                    lng: Number(formData.lng),
+                },
+            });
+
+            setMatches(response.data.matches || []);
+            setSubmittedCriteria({ ...formData });
+            setSearched(true);
+            setNow(Date.now());
+
+        } catch (error) {
+            setMatches([]);
+
+            setMatchError(
+                error.response?.data?.message ||
+                "Unable to find matching organs."
+            );
+        } finally {
+            setMatching(false);
+        }
+    };
+
+
+    const visibleMatches = matches.filter(
+        (match) =>
+            match.organ?.status === "available" &&
+            new Date(match.organ.expiresAt).getTime() > now
+    );
+
+
     return (
-        <div className="min-h-screen bg-slate-950 text-white">
+        <main className="mx-auto max-w-7xl px-6 py-8">
 
-            {/* Header */}
-            <header className="border-b border-slate-800 bg-slate-900">
-                <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+            {/* Heading */}
+            <div className="mb-8 flex items-center justify-between gap-4">
 
-                    <div>
-                        <h1 className="text-xl font-bold">
-                            OrganLink
-                        </h1>
-
-                        <p className="text-xs text-slate-400">
-                            Find Available Organs
-                        </p>
-                    </div>
-
-                    <a
-                        href="/hospital"
-                        className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-                    >
-                        Dashboard
-                    </a>
-
-                </div>
-            </header>
-
-
-            <main className="mx-auto max-w-7xl px-6 py-8">
-
-                <div className="mb-8">
-                    <h2 className="text-3xl font-bold">
-                        Find an Organ
+                <div>
+                    <h2 className="text-2xl font-semibold">
+                        Available Organs
                     </h2>
 
-                    <p className="mt-2 text-slate-400">
-                        Search available organs using the OrganLink matching engine.
+                    <p className="mt-2 text-sm text-slate-400">
+                        Browse organ listings across registered organ banks.
                     </p>
                 </div>
 
+                <button
+                    onClick={() => {
+                        fetchOrgans();
+                        setSearched(false);
+                        setMatches([]);
+                    }}
+                    disabled={loading || matching}
+                    className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
+                >
+                    {loading ? "Refreshing..." : "Refresh"}
+                </button>
 
-                {/* Search Form */}
-                <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            </div>
+
+
+            {/* Navigation Tabs */}
+            <div className="mb-7 flex gap-8 border-b border-slate-800">
+
+                {[
+                    {
+                        key: "all",
+                        label: "All Organs",
+                    },
+                    {
+                        key: "matching",
+                        label: "Smart Matching",
+                    },
+                ].map((tab) => (
+                    <button
+                        key={tab.key}
+                        onClick={() => setActiveTab(tab.key)}
+                        className={`border-b-2 pb-3 text-sm font-medium transition ${activeTab === tab.key
+                                ? "border-white text-white"
+                                : "border-transparent text-slate-400 hover:text-white"
+                            }`}
+                    >
+                        {tab.label}
+
+                        {tab.key === "all" && !loading && (
+                            <span className="ml-2 text-xs text-slate-500">
+                                {availableOrgans.length}
+                            </span>
+                        )}
+                    </button>
+                ))}
+
+            </div>
+
+
+            {requestWarning && (
+                <p className="mb-5 text-sm text-yellow-400">
+                    {requestWarning}
+                </p>
+            )}
+
+
+            {/* ALL ORGANS */}
+            {activeTab === "all" && (
+                <>
+
+                    {/* Filters */}
+                    <div className="mb-6 grid gap-4 md:grid-cols-4">
+
+                        <div className="md:col-span-2">
+                            <input
+                                type="search"
+                                placeholder="Search organ, city or organ bank..."
+                                value={search}
+                                onChange={(event) =>
+                                    setSearch(event.target.value)
+                                }
+                                className={inputClass}
+                            />
+                        </div>
+
+                        <select
+                            value={organFilter}
+                            onChange={(event) =>
+                                setOrganFilter(event.target.value)
+                            }
+                            className={inputClass}
+                        >
+                            <option value="">All Organ Types</option>
+
+                            {organTypes.map((type) => (
+                                <option key={type} value={type}>
+                                    {type.charAt(0).toUpperCase() +
+                                        type.slice(1)}
+                                </option>
+                            ))}
+                        </select>
+
+                        <select
+                            value={bloodFilter}
+                            onChange={(event) =>
+                                setBloodFilter(event.target.value)
+                            }
+                            className={inputClass}
+                        >
+                            <option value="">All Blood Groups</option>
+
+                            {bloodGroups.map((group) => (
+                                <option key={group} value={group}>
+                                    {group}
+                                </option>
+                            ))}
+                        </select>
+
+                    </div>
+
+
+                    {/* Record Count */}
+                    <div className="mb-4 flex items-center justify-between">
+
+                        <p className="text-sm text-slate-400">
+                            {filteredOrgans.length} available{" "}
+                            {filteredOrgans.length === 1 ? "listing" : "listings"}
+                        </p>
+
+                        <button
+                            onClick={() => {
+                                setSearch("");
+                                setOrganFilter("");
+                                setBloodFilter("");
+                            }}
+                            className="text-sm text-slate-400 hover:text-white"
+                        >
+                            Clear filters
+                        </button>
+
+                    </div>
+
+
+                    {/* Inventory Table */}
+                    <div className="overflow-x-auto rounded-xl border border-slate-800">
+
+                        {loading ? (
+                            <div className="p-12 text-center text-sm text-slate-400">
+                                Loading available organs...
+                            </div>
+                        ) : error ? (
+                            <div className="p-12 text-center text-sm text-red-400">
+                                {error}
+                            </div>
+                        ) : filteredOrgans.length === 0 ? (
+                            <div className="p-12 text-center">
+
+                                <h3 className="font-medium">
+                                    No organs found
+                                </h3>
+
+                                <p className="mt-2 text-sm text-slate-400">
+                                    {availableOrgans.length === 0
+                                        ? "No available organ listings at the moment."
+                                        : "Try adjusting your search or filters."}
+                                </p>
+
+                            </div>
+                        ) : (
+                            <table className="w-full min-w-[900px] text-left text-sm">
+
+                                <thead className="border-b border-slate-800 bg-slate-900 text-slate-400">
+
+                                    <tr>
+                                        {[
+                                            "Organ",
+                                            "Blood Group",
+                                            "Organ Bank",
+                                            "Location",
+                                            "Time Remaining",
+                                            "Action",
+                                        ].map((heading) => (
+                                            <th
+                                                key={heading}
+                                                className="px-5 py-4 font-medium"
+                                            >
+                                                {heading}
+                                            </th>
+                                        ))}
+                                    </tr>
+
+                                </thead>
+
+                                <tbody className="divide-y divide-slate-800">
+
+                                    {filteredOrgans.map((organ) => {
+                                        const time =
+                                            getTimeRemaining(
+                                                organ.expiresAt
+                                            );
+
+                                        const alreadyRequested =
+                                            pendingIds.includes(
+                                                organ._id
+                                            );
+
+                                        return (
+                                            <tr
+                                                key={organ._id}
+                                                className="transition hover:bg-slate-900/60"
+                                            >
+
+                                                <td className="px-5 py-5 font-medium capitalize">
+                                                    {organ.organType}
+                                                </td>
+
+                                                <td className="px-5 py-5 text-slate-300">
+                                                    {organ.bloodGroup}
+                                                </td>
+
+                                                <td className="px-5 py-5 text-slate-300">
+                                                    {organ.provider?.name ||
+                                                        "N/A"}
+                                                </td>
+
+                                                <td className="px-5 py-5">
+
+                                                    <p className="text-slate-300">
+                                                        {organ.location?.city}
+                                                    </p>
+
+                                                    <p className="mt-1 text-xs text-slate-500">
+                                                        {organ.location?.state}
+                                                    </p>
+
+                                                </td>
+
+                                                <td
+                                                    className={`px-5 py-5 font-medium tabular-nums ${time.color}`}
+                                                >
+                                                    {time.text}
+                                                </td>
+
+                                                <td className="px-5 py-5">
+
+                                                    {alreadyRequested ? (
+                                                        <Link
+                                                            to="/hospital/my-requests?status=pending"
+                                                            className="text-xs text-yellow-400"
+                                                        >
+                                                            Already Requested
+                                                        </Link>
+                                                    ) : (
+                                                        <Link
+                                                            to={`/hospital/request-organ/${organ._id}`}
+                                                            className="inline-block rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 transition hover:bg-slate-800 hover:text-white"
+                                                        >
+                                                            Request
+                                                        </Link>
+                                                    )}
+
+                                                </td>
+
+                                            </tr>
+                                        );
+                                    })}
+
+                                </tbody>
+
+                            </table>
+                        )}
+
+                    </div>
+
+                </>
+            )}
+
+
+            {/* SMART MATCHING */}
+            {activeTab === "matching" && (
+                <>
+
+                    <div className="mb-6">
+
+                        <h3 className="text-lg font-semibold">
+                            Find Matching Organs
+                        </h3>
+
+                        <p className="mt-1 text-sm text-slate-400">
+                            Rank available listings using blood group,
+                            urgency, distance and expiry.
+                        </p>
+
+                    </div>
+
 
                     <form
                         onSubmit={handleSearch}
-                        className="grid gap-5 md:grid-cols-2 lg:grid-cols-3"
+                        className="grid gap-5 rounded-xl border border-slate-800 p-6 md:grid-cols-3"
                     >
 
-                        {/* Organ */}
                         <div>
-                            <label className="mb-2 block text-sm text-slate-300">
+                            <label className="mb-2 block text-sm text-slate-400">
                                 Organ Type
                             </label>
 
@@ -115,21 +567,21 @@ const FindOrgan = () => {
                                 name="organType"
                                 value={formData.organType}
                                 onChange={handleChange}
-                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white"
+                                disabled={matching}
+                                className={inputClass}
                             >
-                                <option value="kidney">Kidney</option>
-                                <option value="liver">Liver</option>
-                                <option value="heart">Heart</option>
-                                <option value="lung">Lung</option>
-                                <option value="pancreas">Pancreas</option>
-                                <option value="cornea">Cornea</option>
+                                {organTypes.map((type) => (
+                                    <option key={type} value={type}>
+                                        {type.charAt(0).toUpperCase() +
+                                            type.slice(1)}
+                                    </option>
+                                ))}
                             </select>
                         </div>
 
 
-                        {/* Blood */}
                         <div>
-                            <label className="mb-2 block text-sm text-slate-300">
+                            <label className="mb-2 block text-sm text-slate-400">
                                 Patient Blood Group
                             </label>
 
@@ -137,23 +589,20 @@ const FindOrgan = () => {
                                 name="bloodGroup"
                                 value={formData.bloodGroup}
                                 onChange={handleChange}
-                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white"
+                                disabled={matching}
+                                className={inputClass}
                             >
-                                <option>A+</option>
-                                <option>A-</option>
-                                <option>B+</option>
-                                <option>B-</option>
-                                <option>AB+</option>
-                                <option>AB-</option>
-                                <option>O+</option>
-                                <option>O-</option>
+                                {bloodGroups.map((group) => (
+                                    <option key={group} value={group}>
+                                        {group}
+                                    </option>
+                                ))}
                             </select>
                         </div>
 
 
-                        {/* Urgency */}
                         <div>
-                            <label className="mb-2 block text-sm text-slate-300">
+                            <label className="mb-2 block text-sm text-slate-400">
                                 Urgency
                             </label>
 
@@ -161,7 +610,8 @@ const FindOrgan = () => {
                                 name="urgency"
                                 value={formData.urgency}
                                 onChange={handleChange}
-                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white"
+                                disabled={matching}
+                                className={inputClass}
                             >
                                 <option value="low">Low</option>
                                 <option value="medium">Medium</option>
@@ -171,208 +621,225 @@ const FindOrgan = () => {
                         </div>
 
 
-                        {/* Latitude */}
                         <div>
-                            <label className="mb-2 block text-sm text-slate-300">
+                            <label className="mb-2 block text-sm text-slate-400">
                                 Hospital Latitude
                             </label>
 
                             <input
                                 type="number"
-                                step="any"
                                 name="lat"
+                                step="any"
+                                min="-90"
+                                max="90"
+                                required
+                                disabled={matching}
+                                placeholder="e.g. 28.6139"
                                 value={formData.lat}
                                 onChange={handleChange}
-                                placeholder="e.g. 28.6139"
-                                required
-                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:border-blue-500"
+                                className={inputClass}
                             />
                         </div>
 
 
-                        {/* Longitude */}
                         <div>
-                            <label className="mb-2 block text-sm text-slate-300">
+                            <label className="mb-2 block text-sm text-slate-400">
                                 Hospital Longitude
                             </label>
 
                             <input
                                 type="number"
-                                step="any"
                                 name="lng"
+                                step="any"
+                                min="-180"
+                                max="180"
+                                required
+                                disabled={matching}
+                                placeholder="e.g. 77.2090"
                                 value={formData.lng}
                                 onChange={handleChange}
-                                placeholder="e.g. 77.2090"
-                                required
-                                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:border-blue-500"
+                                className={inputClass}
                             />
                         </div>
 
 
-                        {/* Button */}
                         <div className="flex items-end">
                             <button
                                 type="submit"
-                                disabled={loading}
-                                className="w-full rounded-lg bg-blue-600 px-5 py-3 font-medium transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={matching}
+                                className="w-full rounded-lg bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-slate-200 disabled:opacity-50"
                             >
-                                {loading
-                                    ? "Finding..."
-                                    : "Find Matching Organs"}
+                                {matching
+                                    ? "Finding Matches..."
+                                    : "Find Matches"}
                             </button>
                         </div>
 
                     </form>
 
-                </div>
+
+                    <p className="mt-3 text-xs text-slate-500">
+                        Academic simulation only. Scores represent
+                        project-defined ranking criteria and have no
+                        clinical validity.
+                    </p>
 
 
-                {/* Error */}
-                {error && (
-                    <div className="mt-6 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-400">
-                        {error}
-                    </div>
-                )}
+                    {matchError && (
+                        <p className="mt-5 text-sm text-red-400">
+                            {matchError}
+                        </p>
+                    )}
 
 
-                {/* Results */}
-                {searched && !loading && !error && (
-                    <div className="mt-8">
+                    {/* Matching Results */}
+                    {searched && !matching && (
+                        <section className="mt-8">
 
-                        <div className="mb-5 flex items-center justify-between">
-
-                            <h3 className="text-xl font-semibold">
-                                Matching Organs
+                            <h3 className="mb-5 text-lg font-semibold">
+                                Matching Results ({visibleMatches.length})
                             </h3>
 
-                            <span className="text-sm text-slate-400">
-                                {matches.length} match
-                                {matches.length !== 1 ? "es" : ""}
-                            </span>
+                            {visibleMatches.length === 0 ? (
+                                <div className="rounded-xl border border-slate-800 p-10 text-center text-slate-400">
+                                    No listings match your criteria.
+                                </div>
+                            ) : (
+                                <div className="space-y-4">
 
-                        </div>
+                                    {visibleMatches.map((match) => {
+                                        const organ = match.organ;
+
+                                        const time = getTimeRemaining(
+                                            organ.expiresAt
+                                        );
+
+                                        return (
+                                            <div
+                                                key={organ._id}
+                                                className="rounded-xl border border-slate-800 bg-slate-900/50 p-6"
+                                            >
+
+                                                <div className="flex items-start justify-between gap-4">
+
+                                                    <div>
+                                                        <h4 className="text-xl font-semibold capitalize">
+                                                            {organ.organType}
+                                                            {" · "}
+                                                            {organ.bloodGroup}
+                                                        </h4>
+
+                                                        <p className="mt-2 text-sm text-slate-400">
+                                                            {organ.provider?.name}
+                                                            {" · "}
+                                                            {organ.location?.city}
+                                                        </p>
+                                                    </div>
+
+                                                    <div className="text-right">
+
+                                                        <p className="text-2xl font-semibold">
+                                                            {match.score}/100
+                                                        </p>
+
+                                                        <p className="text-xs text-slate-400">
+                                                            Priority Score
+                                                        </p>
+
+                                                    </div>
+
+                                                </div>
 
 
-                        {matches.length === 0 ? (
-                            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center">
+                                                <div className="mt-6 flex flex-wrap gap-8 text-sm">
 
-                                <p className="text-lg font-medium">
-                                    No matching organs found
-                                </p>
+                                                    <div>
+                                                        <p className="text-slate-500">
+                                                            Distance
+                                                        </p>
 
-                                <p className="mt-2 text-sm text-slate-400">
-                                    Try different search criteria.
-                                </p>
+                                                        <p className="mt-1">
+                                                            {match.distanceKm != null
+                                                                ? `${match.distanceKm} km`
+                                                                : "Unavailable"}
+                                                        </p>
+                                                    </div>
 
-                            </div>
-                        ) : (
-                            <div className="grid gap-5 md:grid-cols-2">
+                                                    <div>
+                                                        <p className="text-slate-500">
+                                                            Time Remaining
+                                                        </p>
 
-                                {matches.map((match) => (
-                                    <MatchCard
-                                        key={match.organ._id}
-                                        match={match}
-                                    />
-                                ))}
+                                                        <p className={`mt-1 ${time.color}`}>
+                                                            {time.text}
+                                                        </p>
+                                                    </div>
 
-                            </div>
-                        )}
+                                                </div>
 
-                    </div>
-                )}
 
-            </main>
+                                                {/* Score Breakdown */}
+                                                {match.scoreBreakdown && (
+                                                    <div className="mt-5 flex flex-wrap gap-2">
 
-        </div>
+                                                        {Object.entries(
+                                                            match.scoreBreakdown
+                                                        ).map(([key, value]) => (
+                                                            <span
+                                                                key={key}
+                                                                className="rounded-md bg-slate-800 px-3 py-2 text-xs capitalize text-slate-300"
+                                                            >
+                                                                {key.replace(
+                                                                    /([A-Z])/g,
+                                                                    " $1"
+                                                                )}
+                                                                {" +"}
+                                                                {value}
+                                                            </span>
+                                                        ))}
+
+                                                    </div>
+                                                )}
+
+
+                                                <div className="mt-6 flex justify-end border-t border-slate-800 pt-5">
+
+                                                    {pendingIds.includes(organ._id) ? (
+                                                        <Link
+                                                            to="/hospital/my-requests?status=pending"
+                                                            className="text-sm text-yellow-400"
+                                                        >
+                                                            Already Requested
+                                                        </Link>
+                                                    ) : (
+                                                        <Link
+                                                            to={`/hospital/request-organ/${organ._id}`}
+                                                            state={{
+                                                                criteria: submittedCriteria,
+                                                            }}
+                                                            className="rounded-lg border border-slate-700 px-5 py-2 text-sm text-slate-200 transition hover:bg-slate-800"
+                                                        >
+                                                            Request Organ →
+                                                        </Link>
+                                                    )}
+
+                                                </div>
+
+                                            </div>
+                                        );
+                                    })}
+
+                                </div>
+                            )}
+
+                        </section>
+                    )}
+
+                </>
+            )}
+
+        </main>
     );
 };
-
-
-const MatchCard = ({ match }) => {
-    const organ = match.organ;
-
-    return (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-
-            <div className="flex items-start justify-between">
-
-                <div>
-                    <h4 className="text-xl font-semibold capitalize">
-                        {organ.organType}
-                    </h4>
-
-                    <p className="mt-1 text-sm text-slate-400">
-                        Blood Group: {organ.bloodGroup}
-                    </p>
-                </div>
-
-                <div className="rounded-lg bg-blue-500/10 px-3 py-2 text-center">
-
-                    <p className="text-2xl font-bold text-blue-400">
-                        {match.score}
-                    </p>
-
-                    <p className="text-xs text-slate-400">
-                        Match Score
-                    </p>
-
-                </div>
-
-            </div>
-
-
-            <div className="mt-6 space-y-3">
-
-                <InfoRow
-                    label="Provider"
-                    value={organ.provider?.name || "Organ Bank"}
-                />
-
-                <InfoRow
-                    label="Location"
-                    value={organ.location?.city || "Unknown"}
-                />
-
-                <InfoRow
-                    label="Distance"
-                    value={`${match.distanceKm} km`}
-                />
-
-                <InfoRow
-                    label="Expires"
-                    value={new Date(
-                        organ.expiresAt
-                    ).toLocaleString()}
-                />
-            </div>
-
-            <Link
-                to={`/hospital/request-organ/${organ._id}`}
-                className="mt-6 block w-full rounded-lg bg-blue-600 px-5 py-3 text-center font-medium text-white transition hover:bg-blue-500"
-            >
-                Request This Organ
-            </Link>
-
-        </div>
-    );
-};
-
-
-const InfoRow = ({ label, value }) => {
-    return (
-        <div className="flex justify-between border-b border-slate-800 pb-2">
-
-            <span className="text-sm text-slate-400">
-                {label}
-            </span>
-
-            <span className="text-sm font-medium">
-                {value}
-            </span>
-
-        </div>
-    );
-};
-
 
 export default FindOrgan;

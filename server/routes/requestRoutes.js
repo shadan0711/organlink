@@ -3,7 +3,9 @@ const express = require("express");
 const {
   createRequest,
   getReceivedRequests,
-   updateRequestStatus,
+  updateRequestStatus,
+  getMyRequests,
+  cancelRequest,
 } = require("../controllers/requestController");
 
 const {
@@ -13,6 +15,7 @@ const {
 
 const router = express.Router();
 
+// Hospital creates a request
 router.post(
   "/",
   protect,
@@ -20,6 +23,15 @@ router.post(
   createRequest
 );
 
+// Hospital views submitted requests
+router.get(
+  "/my-requests",
+  protect,
+  authorize("hospital"),
+  getMyRequests
+);
+
+// Organ bank views incoming requests
 router.get(
   "/received",
   protect,
@@ -27,6 +39,15 @@ router.get(
   getReceivedRequests
 );
 
+// Hospital cancels pending request
+router.patch(
+  "/:requestId/cancel",
+  protect,
+  authorize("hospital"),
+  cancelRequest
+);
+
+// Organ bank approves or rejects requests
 router.patch(
   "/:requestId/status",
   protect,
